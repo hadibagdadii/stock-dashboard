@@ -1,0 +1,196 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Stock Price Dashboard</title>
+    <!--
+      Use the Tailwind Play CDN to bring Tailwind CSS into the page without any
+      build tooling. See https://tailwindcss.com/docs/installation/play-cdn for
+      more details. This script generates all of the utility classes on the
+      client side based on the HTML in your page. It is intended for small
+      projects or prototyping. For production‑grade usage you should compile
+      Tailwind with a build tool like PostCSS.
+    -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!--
+      Bring React and ReactDOM into the page via UMD builds. These packages are
+      hosted on unpkg.com and loaded over HTTPS. In a larger React project
+      you would typically use a bundler like Vite or Create React App, but
+      loading the libraries from a CDN lets us build a quick prototype without
+      any Node.js tooling.
+    -->
+    <script crossorigin src="https://unpkg.com/react@18/umd/react.development.js"></script>
+    <script crossorigin src="https://unpkg.com/react-dom@18/umd/react-dom.development.js"></script>
+    <!--
+      Babel is used here to compile JSX in the browser. For small demos this
+      approach works well, but in a production environment you should
+      transpile your code ahead of time. The script type of "text/babel" tells
+      Babel to process the inline script and turn JSX into plain JavaScript.
+    -->
+    <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+  </head>
+  <body class="bg-gray-50 min-h-screen">
+    <!-- Root element for our React application -->
+    <div id="root"></div>
+
+    <!-- Our application logic is defined inline using Babel to compile JSX -->
+    <script type="text/babel">
+      const { useState, useEffect } = React;
+
+      function StockTable({ stocks }) {
+        return (
+          <div className="overflow-x-auto">
+            <table className="min-w-full bg-white shadow rounded-lg">
+              <thead className="bg-gray-100">
+                <tr>
+                  <th className="py-2 px-4 border-b text-left">Symbol</th>
+                  <th className="py-2 px-4 border-b text-right">Price</th>
+                  <th className="py-2 px-4 border-b text-right">Change %</th>
+                </tr>
+              </thead>
+              <tbody>
+                {stocks.map((stock, idx) => (
+                  <tr
+                    key={stock.symbol}
+                    className={idx % 2 === 0 ? 'bg-white' : 'bg-gray-50'}
+                  >
+                    <td className="py-2 px-4 border-b font-medium">{stock.symbol}</td>
+                    <td className="py-2 px-4 border-b text-right">
+                      {/* Display price with two decimal places if available */}
+                      {stock.price ? `$${parseFloat(stock.price).toFixed(2)}` : '-'}
+                    </td>
+                    <td
+                      className={`py-2 px-4 border-b text-right ${
+                        stock.change && parseFloat(stock.change) < 0
+                          ? 'text-red-600'
+                          : 'text-green-600'
+                      }`}
+                    >
+                      {/* Show the change percentage (e.g. "1.23%") or a dash if not available */}
+                      {stock.change || '-'}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        );
+      }
+
+      function App() {
+        // Initial list of popular symbols to fetch on load
+        const defaultSymbols = ['AAPL', 'MSFT', 'GOOGL', 'AMZN', 'TSLA'];
+        const [stocks, setStocks] = useState([]);
+        const [loading, setLoading] = useState(true);
+        const [error, setError] = useState(null);
+        const [newSymbol, setNewSymbol] = useState('');
+        const [isAdding, setIsAdding] = useState(false);
+
+        // Replace with your own Alpha Vantage API key for real usage.
+        const API_KEY = 'demo';
+
+        // Fetch stock data for a list of symbols
+        async function fetchStocks(symbols) {
+          try {
+            const results = await Promise.all(
+              symbols.map(async (symbol) => {
+                const url =
+                  'https://www.alphavantage.co/query?function=GLOBAL_QUOTE&symbol=' +
+                  symbol +
+                  '&apikey=' +
+                  API_KEY;
+                const response = await fetch(url);
+                if (!response.ok) {
+                  throw new Error('Network response was not ok');
+                }
+                const data = await response.json();
+                const quote = data['Global Quote'] || {};
+                return {
+                  symbol: symbol.toUpperCase(),
+                  price: quote['05. price'],
+                  change: quote['10. change percent'],
+                };
+              })
+            );
+            return results;
+          } catch (err) {
+            throw err;
+          }
+        }
+
+        // Initial fetch of default stocks on mount
+        useEffect(() => {
+          (async () => {
+            try {
+              const results = await fetchStocks(defaultSymbols);
+              setStocks(results);
+            } catch (err) {
+              setError('Failed to fetch stock data.');
+            } finally {
+              setLoading(false);
+            }
+          })();
+        }, []);
+
+        // Handler to add a new symbol from the search field
+        async function handleAddStock(e) {
+          e.preventDefault();
+          const symbol = newSymbol.trim().toUpperCase();
+          if (!symbol) return;
+          // prevent duplicates
+          if (stocks.some((s) => s.symbol === symbol)) {
+            setError(`Symbol ${symbol} already added.`);
+            setNewSymbol('');
+            return;
+          }
+          setIsAdding(true);
+          setError(null);
+          try {
+            const [result] = await fetchStocks([symbol]);
+            setStocks((prev) => [...prev, result]);
+          } catch (err) {
+            setError('Failed to fetch data for ' + symbol + '.');
+          } finally {
+            setIsAdding(false);
+            setNewSymbol('');
+          }
+        }
+
+        return (
+          <div className="max-w-3xl mx-auto p-4">
+            <h1 className="text-3xl font-bold mb-4 text-center">Stock Price Dashboard</h1>
+            {/* Form for adding new symbols */}
+            <form onSubmit={handleAddStock} className="flex flex-col sm:flex-row gap-2 mb-4">
+              <input
+                type="text"
+                value={newSymbol}
+                onChange={(e) => setNewSymbol(e.target.value)}
+                placeholder="Enter symbol (e.g., NFLX)"
+                className="flex-1 px-3 py-2 border rounded-md focus:outline-none focus:ring focus:border-blue-300"
+              />
+              <button
+                type="submit"
+                disabled={isAdding}
+                className="bg-blue-600 hover:bg-blue-700 text-white px-4 py-2 rounded-md disabled:opacity-50"
+              >
+                {isAdding ? 'Adding...' : 'Add Stock'}
+              </button>
+            </form>
+            {/* Loading indicator */}
+            {loading ? (
+              <div className="text-center py-8">Loading stock data...</div>
+            ) : error ? (
+              <div className="text-center py-4 text-red-600">{error}</div>
+            ) : (
+              <StockTable stocks={stocks} />
+            )}
+          </div>
+        );
+      }
+
+      // Render the App component into the root element
+      ReactDOM.createRoot(document.getElementById('root')).render(<App />);
+    </script>
+  </body>
+</html>
